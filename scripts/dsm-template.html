@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanctum dependency structure matrix</title>
+<style>
+:root {color-scheme:light dark; --background:light-dark(#fff,#12171d); --foreground:light-dark(#142c3b,#e4edf2); --muted:light-dark(#eef2f4,#263039); --border:light-dark(#d4dde3,#3c4b56); --chart-1:light-dark(#087e8b,#67cbd3); --radius:8px; --font-sans:system-ui,sans-serif; --font-mono:ui-monospace,monospace; font:14px var(--font-sans); color:var(--foreground); }
+body {margin:24px; background:var(--background)}
+h1 {font-size:24px; font-weight:500; margin:0 0 8px} h2 {font-size:18px; font-weight:500} p {line-height:1.5}
+.controls {display:flex;flex-wrap:wrap;gap:16px;margin:20px 0;align-items:center}
+label {display:flex;gap:8px;align-items:center} select,input,button {font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:5px;padding:7px}
+.scroll {overflow:auto;max-height:780px;border:1px solid var(--border)}
+table {border-collapse:separate;border-spacing:1px;font-variant-numeric:tabular-nums}
+th {font-weight:500;text-align:left;background:var(--background)}
+thead th {position:sticky;top:0;z-index:2;height:32px;text-align:center}
+th:first-child {position:sticky;left:0;z-index:1;min-width:230px;max-width:430px;padding:0 8px;overflow-wrap:anywhere}
+thead th:first-child {z-index:3;text-align:left}
+td {height:27px;min-width:27px;text-align:center;background:var(--muted)}
+td button {width:100%;height:100%;padding:0;border:0;border-radius:0;background:transparent;cursor:pointer}
+td.diagonal {background:var(--muted)}
+td.active {outline:2px solid var(--foreground);outline-offset:-2px}
+.filetable th:first-child {font:12px var(--font-mono)}
+#details {overflow-wrap:anywhere;line-height:1.5;margin:16px 0} #details ol {max-height:320px;overflow:auto;padding-left:24px}
+code {font:12px var(--font-mono)} li {margin-bottom:8px} summary {cursor:pointer;margin:14px 0}
+.columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:24px}
+@media(max-width:500px) {body {margin:14px} .controls {gap:12px} label {flex-wrap:wrap} th:first-child {min-width:170px}}
+@media print {.controls {display:none} .scroll {max-height:none;overflow:visible;border:0} body {margin:0}}
+</style>
+</head>
+<body>
+<h1>Sanctum dependency structure matrix</h1>
+<p id="snapshot"></p>
+<p><b>Read across:</b> the row depends on the column. Subsystem cells count distinct directed file pairs; file cells are binary. Gray diagonal cells contain dependencies within a subsystem. Blank cells mean no detected dependency.</p>
+<div class="controls">
+<label>Level <select id="level"><option value="subsystems">Subsystems</option><option value="frontend">Frontend files</option><option value="backend">Backend files</option><option value="all">All files</option></select></label>
+<label>Links <select id="kind"><option value="all">All declared links</option><option value="imports">Imports only</option><option value="type-only">Type-only only</option><option value="registry-option">Conditional adapters only</option><option value="subprocess">Subprocess only</option></select></label>
+</div>
+<div id="matrix" class="scroll" aria-label="Dependency matrix"></div>
+<div id="details" aria-live="polite">Select a numbered cell to inspect its source evidence.</div>
+<div class="columns">
+<section><h2>Most depended-on files</h2><ol id="ranking"></ol></section>
+<section><h2>File dependency cycles</h2><div id="cycles"></div></section>
+</div>
+<h2>Connections across processes</h2>
+<p>These configured HTTP and WebSocket links are separate from the import matrices. Production and demo connections are alternatives.</p>
+<ul id="runtime"></ul>
+<details><summary>Scope, method, and limits</summary>
+<p>Analyzes every Python module under <code>backend/app</code> and TypeScript, TSX, and CSS file under <code>frontend/src</code>, including CLI/smoke entrypoints, demo implementations, and package initializers. Python AST and the installed TypeScript compiler resolve local imports. External imports, source hashes, and dependency evidence are in <code>dependencies.json</code>. No application modules are executed.</p>
+<p>Includes explicit type-only TypeScript imports, literal registry options, and literal Python subprocess module targets. Registrations describe possible configuration choices; they are not all active at once. Repeated imports and symbols count as one directed file pair. Imports-only cycles exclude type-only, dynamic, registry, and subprocess links; imports inside functions are still declared import edges. A cycle does not by itself prove an initialization failure.</p>
+<p>Excludes tests, migrations, evaluation programs, build tooling, third-party packages, generated files, infrastructure services, implicit framework nesting/provider relationships, CSS selector usage, navigation links, and transitive dependencies. Ordinary TypeScript imports are classified syntactically and may include symbols erased by compilation. Arbitrary runtime-computed imports are not inferred. Self-invocation is not counted as a dependency on another module. Zero fan-in is not proof that a file is unused.</p>
+<p>Regenerate from the project root: <code>python3 scripts/generate_dsm.py</code>. Requires Node and the frontend's installed TypeScript. CSV files provide subsystem, frontend, backend and complete file matrices; <code>edges.csv</code> provides evidence and <code>modules.csv</code> gives the file index and fan-in/out. <code>subsystems.svg</code> is the printable figure. The snapshot records working-tree file hashes and Git HEAD; Git HEAD alone does not identify uncommitted content.</p>
+</details>
+<script id="dsm-data" type="application/json">__DSM_DATA__</script>
+<script>
+(() => {
+const d=JSON.parse(document.getElementById('dsm-data').textContent);
+const el=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nodes=new Map(d.nodes.map(n=>[n.path,n]));
+el('snapshot').textContent=`${d.nodes.length} source files · ${d.groups.length} subsystems · ${d.uniqueFilePairs} directed file pairs · HEAD ${d.gitHead.slice(0,8)} · ${d.generatedAt.slice(0,10)} UTC`;
+el('ranking').innerHTML=[...d.nodes].sort((a,b)=>b.fanIn-a.fanIn).slice(0,6).map(n=>`<li><code>${esc(n.path)}</code> — ${n.fanIn} direct dependents</li>`).join('');
+function cycleList(list) {return list.length ? '<ul>'+list.map(c=>'<li>'+c.map(p=>'<code>'+esc(p)+'</code>').join('<br>')+'</li>').join('')+'</ul>' : '<p>No multi-file cycles detected.</p>';}
+el('cycles').innerHTML='<b>Imports only</b>'+cycleList(d.cyclesImports)+'<details><summary>Including conditional and type links</summary>'+cycleList(d.cyclesAll)+'</details>';
+el('runtime').innerHTML=d.runtimeLinks.map(r=>`<li><b>${esc(r.kind)}</b><br><code>${esc(r.source)} → ${esc(r.target)}</code><br>${r.evidence.map(esc).join(' · ')}</li>`).join('');
+function render() {
+ const level=el('level').value, kind=el('kind').value, grouped=level==='subsystems';
+ const labels=grouped ? d.groups : d.nodes.filter(n=>level==='all'||n.path.startsWith(level+'/')).map(n=>n.path);
+ const selected=d.edges.filter(e=>kind==='all'||(kind==='imports'?e.kind==='import':e.kind===kind));
+ const cells=new Map();
+ for(const e of selected) {
+  const a=grouped?nodes.get(e.source).group:labels.indexOf(e.source), b=grouped?nodes.get(e.target).group:labels.indexOf(e.target);
+  if(a<0||b<0)continue;const key=a+','+b;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(e);
+ }
+ const count=rows=>new Set(rows.map(e=>e.source+'\0'+e.target)).size;
+ const max=Math.max(1,...[...cells.values()].map(count));
+ const header='<thead><tr><th scope="col">Row depends on column →</th>'+labels.map((l,i)=>`<th scope="col" title="${esc(l)}">${i+1}</th>`).join('')+'</tr></thead>';
+ const body='<tbody>'+labels.map((l,i)=>'<tr><th scope="row">'+(i+1)+'. '+esc(l)+'</th>'+labels.map((t,j)=>{
+  const rows=cells.get(i+','+j)||[], n=count(rows);
+  const style=n&&i!==j?` style="background:color-mix(in srgb,var(--chart-1) ${Math.round(12+48*n/max)}%,var(--background))"`:'';
+  return `<td class="${i===j?'diagonal':''}"${style}>${n?`<button type="button" data-cell="${i},${j}" aria-label="${esc(l)} depends on ${esc(t)}: ${n} file pairs">${n}</button>`:''}</td>`;
+ }).join('')+'</tr>').join('')+'</tbody>';
+ el('matrix').innerHTML='<table class="'+(grouped?'':'filetable')+'"><caption style="text-align:left;padding:8px">'+(grouped?'Subsystem counts':'Binary direct file dependencies')+'</caption>'+header+body+'</table>';
+ el('details').textContent='Select a numbered cell to inspect its source evidence.';
+ el('matrix').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+  el('matrix').querySelectorAll('.active').forEach(c=>c.classList.remove('active'));b.parentElement.classList.add('active');
+  const [a,c]=b.dataset.cell.split(',').map(Number),rows=cells.get(b.dataset.cell);
+  el('details').innerHTML='<b>'+esc(labels[a])+' → '+esc(labels[c])+'</b> · '+count(rows)+' distinct file pairs<ol>'+rows.map(e=>`<li><code>${esc(e.source)}:${e.line} → ${esc(e.target)}</code> [${esc(e.kind)}]<br><code>${esc(e.specifier)}</code></li>`).join('')+'</ol>';
+ }));
+}
+el('level').addEventListener('change',render);el('kind').addEventListener('change',render);render();
+})();
+</script>
+</body>
+</html>

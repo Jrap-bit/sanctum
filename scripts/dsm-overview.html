@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sanctum subsystem dependencies</title>
+<style>
+html,body {margin:0;font-family:var(--font-sans,system-ui);color:var(--foreground)}
+#sanctum-dsm {display:grid;gap:12px}
+#sanctum-dsm h3 {font-weight:500;margin:0}
+#sanctum-dsm .matrix-scroll {overflow-x:auto}
+#sanctum-dsm table {border-collapse:separate;border-spacing:1px;font-variant-numeric:tabular-nums}
+#sanctum-dsm th {font-weight:400;text-align:right;padding-right:8px;white-space:nowrap}
+#sanctum-dsm thead th {text-align:center;padding:0}
+#sanctum-dsm thead th:first-child {text-align:left}
+#sanctum-dsm td {min-width:22px;height:24px;text-align:center;background:color-mix(in srgb,var(--foreground) 4%,transparent)}
+#sanctum-dsm td button {display:block;width:100%;height:100%;background:transparent;border:0;color:inherit;font:inherit;padding:0}
+#sanctum-dsm .between {background:color-mix(in srgb,var(--chart-1) var(--strength),transparent)}
+#sanctum-dsm .within {background:color-mix(in srgb,var(--foreground) var(--strength),transparent)}
+#sanctum-dsm .selected {outline:2px solid var(--foreground);outline-offset:-2px}
+#sanctum-dsm p {margin:0}
+@media(pointer:coarse) {#sanctum-dsm td {min-width:44px;height:44px}}
+</style>
+</head>
+<body>
+<section id="sanctum-dsm" aria-label="Sanctum subsystem dependency matrix">
+<h3>Subsystem dependencies</h3>
+<p id="dsm-summary"></p>
+<div class="matrix-scroll"><table aria-label="Rows depend on columns" id="dsm-grid"></table></div>
+<p id="dsm-selection" aria-live="polite">Rows depend on columns. Select a count to inspect it.</p>
+<p>Number = distinct file pairs · shaded diagonal = within subsystem · blank = none detected</p>
+</section>
+<script id="overview-data" type="application/json">__DSM_DATA__</script>
+<script>
+(() => {
+ const root=document.getElementById('sanctum-dsm');
+ const data=JSON.parse(document.getElementById('overview-data').textContent);
+ const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+ root.querySelector('#dsm-summary').textContent=`${data.files} files · ${data.groups.length} subsystems · ${data.pairs} directed file pairs`;
+ const maximum=Math.max(...data.cells.flat());
+ root.querySelector('#dsm-grid').innerHTML='<thead><tr><th scope="col">Depends on →</th>'+data.groups.map((g,i)=>`<th scope="col" title="${esc(g)}">${i+1}</th>`).join('')+'</tr></thead><tbody>'+data.groups.map((g,i)=>'<tr><th scope="row">'+(i+1)+'. '+esc(g)+'</th>'+data.cells[i].map((n,j)=>`<td class="${i===j?'within':'between'}" style="--strength:${n?Math.round(12+40*n/maximum):0}%">${n?`<button type="button" class="cursor-interaction" data-row="${i}" data-col="${j}" aria-label="${esc(g)} depends on ${esc(data.groups[j])}: ${n} file pairs">${n}</button>`:''}</td>`).join('')+'</tr>').join('')+'</tbody>';
+ root.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+  root.querySelectorAll('.selected').forEach(c=>c.classList.remove('selected'));
+  b.parentElement.classList.add('selected');
+  const i=Number(b.dataset.row),j=Number(b.dataset.col);
+  root.querySelector('#dsm-selection').textContent=`${data.groups[i]} → ${data.groups[j]}: ${data.cells[i][j]} distinct file pairs${i===j?' within this subsystem':''}.`;
+ }));
+})();
+</script>
+</body>
+</html>
